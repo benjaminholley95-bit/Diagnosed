@@ -29,9 +29,9 @@ button.alt{background:#2b323d;color:#eef0f3}
 <div id="vinout"></div>
 
 <h2>AI setup</h2>
-<input id="key" type="password" placeholder="Paste your Claude API key">
+<input id="key" type="password" placeholder="Paste your Gemini API key">
 <button id="save" class="alt">Save key on this phone</button>
-<small>With AI on, your description and photo are sent to Anthropic.</small>
+<small>With AI on, your description and photo are sent to Google, which may use them to improve its products.</small>
 
 <script>
 const rules=[
@@ -53,19 +53,20 @@ async function check(){
   if(!t&&!$('photo').files[0])return card(o,'Tell me more','Describe what you see, hear or smell.');
   const hits=rules.filter(r=>r[0].test(t));
   hits.forEach(r=>card(o,(r[1]?'STOP: ':'CAUTION: ')+r[2],r[3],r[1]));
-  const key=localStorage.getItem('key');
+  const key=localStorage.getItem('gkey');
   if(!key){if(!hits.length)card(o,'Not sure','No basic match. That does NOT mean it is safe to drive. Add a key below to use AI.');return}
   $('go').disabled=$('sample').disabled=true;$('go').textContent='Thinking...';
   try{
-    const content=[],f=$('photo').files[0];
-    if(f)content.push({type:'image',source:{type:'base64',media_type:'image/jpeg',data:await shrink(f)}});
-    content.push({type:'text',text:t||'What is wrong in this photo?'});
-    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',
-      headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-      body:JSON.stringify({model:'claude-sonnet-5-6',max_tokens:4000,system:'You help beginners diagnose car problems. Start with a safety verdict (stop driving, or caution). Never promise a car is safe. Treat each problem separately. Give likely causes, how sure you are, and simple steps to confirm each. Say when to get a mechanic. Plain text, short, no markdown.',messages:[{role:'user',content}]})});
+    const parts=[],f=$('photo').files[0];
+    if(f)parts.push({inline_data:{mime_type:'image/jpeg',data:await shrink(f)}});
+    parts.push({text:t||'What is wrong in this photo?'});
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',{method:'POST',
+      headers:{'content-type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify({system_instruction:{parts:[{text:'You help beginners diagnose car problems. Start with a safety verdict (stop driving, or caution). Never promise a car is safe. Treat each problem separately. Give likely causes, how sure you are, and simple steps to confirm each. Say when to get a mechanic. Plain text, short, no markdown.'}]},contents:[{role:'user',parts}]})});
     const j=await r.json();
     if(!r.ok)throw new Error(j.error?j.error.message:'Error '+r.status);
-    card(o,'AI answer',j.content.filter(b=>b.type==='text').map(b=>b.text).join('')||'No answer. Try again.');
+    const answer=(j.candidates?.[0]?.content?.parts||[]).filter(x=>x.text&&!x.thought).map(x=>x.text).join('');
+    card(o,'AI answer',answer||'No answer. Try again.');
   }catch(e){card(o,'AI did not work',e.message)}
   $('go').disabled=$('sample').disabled=false;$('go').textContent='Check it';
 }
@@ -74,7 +75,7 @@ async function shrink(f){
   c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);
   return c.toDataURL('image/jpeg',0.8).split(',')[1];
 }
-$('save').onclick=()=>{const k=$('key').value.trim();k?localStorage.setItem('key',k):localStorage.removeItem('key');$('key').value='';$('save').textContent=k?'Key saved':'Key removed';};
+$('save').onclick=()=>{const k=$('key').value.trim();k?localStorage.setItem('gkey',k):localStorage.removeItem('gkey');$('key').value='';$('save').textContent=k?'Key saved':'Key removed';};
 $('go').onclick=check;
 $('sample').onclick=()=>{$('desc').value='1999 Dodge Durango 5.2L V8 pops on acceleration. Oil sender snapped, check gauges light stays on.';check()};
 $('decode').onclick=async()=>{
