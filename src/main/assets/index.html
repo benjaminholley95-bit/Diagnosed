@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Diagnosed.</title>
+<style>
+body{margin:0;padding:20px;background:#14171c;color:#eef0f3;font:16px/1.45 sans-serif}
+h1{margin:0;font-size:30px}h1 span,b.tag{color:#ffb02e}
+h2{font-size:19px;margin:28px 0 8px}
+textarea,input,button{box-sizing:border-box;width:100%;font:inherit;border-radius:10px;padding:12px;margin-top:8px}
+textarea,input{background:#20252d;color:inherit;border:1px solid #3a424f}
+button{background:#ffb02e;color:#14171c;border:0;font-weight:bold}
+button.alt{background:#2b323d;color:#eef0f3}
+.card{background:#20252d;border-left:6px solid #ffb02e;border-radius:10px;padding:12px;margin-top:12px;white-space:pre-line}
+.stop{border-color:#ff5252}small{color:#9aa3b0}
+</style></head><body>
+<h1>Diagnosed<span>. 🔧</span></h1>
+<b class="tag">Snap it. Hear it. Fix it.</b><br><small>Test build. Not a mechanic.</small>
+
+<h2>What's wrong with your car?</h2>
+<textarea id="desc" rows="4" placeholder="Type it, or use your keyboard's mic"></textarea>
+<label><small>Add a photo (optional)</small><input type="file" id="photo" accept="image/*"></label>
+<button id="go">Check it</button>
+<button id="sample" class="alt">Try the Durango test case</button>
+<div id="out"></div>
+
+<h2>VIN decode (free, needs internet)</h2>
+<input id="vin" maxlength="17" placeholder="17-character VIN" autocapitalize="characters">
+<button id="decode">Decode VIN</button>
+<div id="vinout"></div>
+
+<h2>AI setup</h2>
+<input id="key" type="password" placeholder="Paste your Claude API key">
+<button id="save" class="alt">Save key on this phone</button>
+<small>With AI on, your description and photo are sent to Anthropic.</small>
+
+<script>
+const rules=[
+ [/brake|pedal.*floor/i,true,"Possible brake fault","Don't drive it. Check fluid level and look for leaks at the wheels."],
+ [/overheat|temp.*(high|hot)|steam|coolant/i,true,"Possible cooling problem","Shut it off and let it cool. Never open a hot radiator cap."],
+ [/(fuel|gas).*(smell|leak)|smell.*(gas|fuel)/i,true,"Possible fuel leak","Don't start it. Keep flames and sparks away."],
+ [/oil (pressure|gauge|light|sender|sending)|check gauges/i,true,"Oil pressure or sender fault","Keep the engine off until oil level and real pressure are checked."],
+ [/pop|stall|crank sensor|crankshaft|dies/i,false,"Possible crank sensor, ignition or fuel issue","Check the crank sensor is fully seated and its plug is tight. Read the trouble codes."],
+ [/click|won'?t (start|crank)|dead|battery/i,false,"Possible weak battery or bad connection","Check battery terminals are clean and tight, then test voltage."]
+];
+const $=id=>document.getElementById(id);
+function card(box,title,text,stop){
+  const d=document.createElement('div');d.className='card'+(stop?' stop':'');
+  const b=document.createElement('b');b.textContent=title;
+  d.append(b,'\n'+text);box.append(d);
+}
+async function check(){
+  const t=$('desc').value.trim(),o=$('out');o.textContent='';
+  if(!t&&!$('photo').files[0])return card(o,'Tell me more','Describe what you see, hear or smell.');
+  const hits=rules.filter(r=>r[0].test(t));
+  hits.forEach(r=>card(o,(r[1]?'STOP: ':'CAUTION: ')+r[2],r[3],r[1]));
+  const key=localStorage.getItem('key');
+  if(!key){if(!hits.length)card(o,'Not sure','No basic match. That does NOT mean it is safe to drive. Add a key below to use AI.');return}
+  $('go').disabled=$('sample').disabled=true;$('go').textContent='Thinking...';
+  try{
+    const content=[],f=$('photo').files[0];
+    if(f)content.push({type:'image',source:{type:'base64',media_type:'image/jpeg',data:await shrink(f)}});
+    content.push({type:'text',text:t||'What is wrong in this photo?'});
+    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',
+      headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+      body:JSON.stringify({model:'claude-sonnet-5-6',max_tokens:4000,system:'You help beginners diagnose car problems. Start with a safety verdict (stop driving, or caution). Never promise a car is safe. Treat each problem separately. Give likely causes, how sure you are, and simple steps to confirm each. Say when to get a mechanic. Plain text, short, no markdown.',messages:[{role:'user',content}]})});
+    const j=await r.json();
+    if(!r.ok)throw new Error(j.error?j.error.message:'Error '+r.status);
+    card(o,'AI answer',j.content.filter(b=>b.type==='text').map(b=>b.text).join('')||'No answer. Try again.');
+  }catch(e){card(o,'AI did not work',e.message)}
+  $('go').disabled=$('sample').disabled=false;$('go').textContent='Check it';
+}
+async function shrink(f){
+  const i=await createImageBitmap(f),k=Math.min(1,1200/Math.max(i.width,i.height)),c=document.createElement('canvas');
+  c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',0.8).split(',')[1];
+}
+$('save').onclick=()=>{const k=$('key').value.trim();k?localStorage.setItem('key',k):localStorage.removeItem('key');$('key').value='';$('save').textContent=k?'Key saved':'Key removed';};
+$('go').onclick=check;
+$('sample').onclick=()=>{$('desc').value='1999 Dodge Durango 5.2L V8 pops on acceleration. Oil sender snapped, check gauges light stays on.';check()};
+$('decode').onclick=async()=>{
+  const v=$('vin').value.trim().toUpperCase(),o=$('vinout');o.textContent='';
+  if(!/^[A-HJ-NPR-Z0-9]{17}$/.test(v))return card(o,'Check the VIN','It needs 17 characters, with no I, O or Q.');
+  $('decode').disabled=true;
+  try{
+    const r=await fetch('https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/'+v+'?format=json');
+    if(!r.ok)throw 0;
+    const c=(await r.json()).Results[0];
+    if(!c.Make)card(o,'No match','NHTSA could not decode that VIN.');
+    else card(o,[c.ModelYear,c.Make,c.Model].filter(Boolean).join(' '),'Engine: '+(c.DisplacementL?(+c.DisplacementL).toFixed(1)+'L ':'')+(c.EngineCylinders?c.EngineCylinders+' cyl':'not listed')+'\nTrim: '+(c.Trim||'not listed'));
+  }catch(e){card(o,'Lookup failed','Check your internet and try again.')}
+  $('decode').disabled=false;
+};
+</script></body></html>
